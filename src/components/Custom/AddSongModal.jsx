@@ -54,6 +54,25 @@ const fetchLanguages = async (apiUrl, secret) => {
   return response.json();
 };
 
+const fetchHistory = async (apiUrl, secret) => {
+  const response = await fetch(`${apiUrl}/songs/history`, {
+    headers: { 'X-Queue-Secret': secret },
+  });
+  if (!response.ok) {
+    throw new Error('Failed to fetch history');
+  }
+  return response.json();
+};
+
+const formatPlayedAt = (timestamp) => {
+  const date = new Date(timestamp);
+  const isToday = date.toDateString() === new Date().toDateString();
+  if (isToday) {
+    return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+  return date.toLocaleDateString([], { month: "short", day: "numeric" });
+};
+
 // Shared by both the search results and "I'm Feeling Lucky" sides of the
 // modal. At least one language must stay checked, so unchecking the last one
 // is a no-op rather than leaving the filter empty (which would just mean "no
@@ -179,6 +198,65 @@ const DirectoryRow = ({ song, onAdd }) => {
           ))}
         </div>
       )}
+    </div>
+  );
+};
+
+const HistoryList = ({ apiUrl, secret, onAdd }) => {
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchHistory(apiUrl, secret)
+      .then((data) => {
+        if (!cancelled) {
+          setHistory(data);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setError("Failed to load the history.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [apiUrl, secret]);
+
+  return (
+    <div style={{ marginTop: "1rem", maxHeight: "400px", overflowY: "auto" }}>
+      {loading && <p>Loading...</p>}
+      {!loading && error && <p>{error}</p>}
+      {!loading && !error && history.length === 0 && <p>No songs have been played yet.</p>}
+      {!loading && !error && history.map((song) => (
+        <div key={song.url} style={{
+          display: "flex",
+          alignItems: "center",
+          gap: ".5rem",
+          margin: ".35rem 0px",
+          padding: ".5rem .75rem",
+          border: "1px solid rgba(6, 182, 212, 0.3)",
+          borderLeft: "3px solid #06B6D4",
+          borderRadius: "6px",
+          background: "rgba(6, 182, 212, 0.06)",
+        }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: "1rem", fontWeight: "600", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {song.title}
+            </div>
+            <div style={{ fontSize: ".85rem", opacity: 0.75 }}>
+              Played {formatPlayedAt(song.lastPlayed)}
+              {song.playCount > 1 && <span> · {song.playCount} times</span>}
+            </div>
+          </div>
+          <AddButton onAdd={onAdd} link={song.url} title={song.title} />
+        </div>
+      ))}
     </div>
   );
 };
@@ -389,6 +467,7 @@ const AddSongModal = ({
                 <Tabs.List>
                   <Tabs.Trigger value="browse">Browse Directory</Tabs.Trigger>
                   <Tabs.Trigger value="link">Paste a Link</Tabs.Trigger>
+                  <Tabs.Trigger value="history">History</Tabs.Trigger>
                 </Tabs.List>
                 <Tabs.Content value="browse">
                   {demoMode ? (
@@ -510,6 +589,15 @@ const AddSongModal = ({
                     <p style={{ color: "#EF4444", marginTop: ".5rem" }}>
                       Failed to add that song. Please try again.
                     </p>
+                  )}
+                </Tabs.Content>
+                <Tabs.Content value="history">
+                  {demoMode ? (
+                    <p style={{ marginTop: "1rem" }}>
+                      The history needs a connected queue and isn't available in demo mode.
+                    </p>
+                  ) : (
+                    <HistoryList apiUrl={apiUrl} secret={secret} onAdd={onAddKnownSong} />
                   )}
                 </Tabs.Content>
               </Tabs.Root>

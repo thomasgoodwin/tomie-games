@@ -89,7 +89,7 @@ const YouTubePlayer = ({ queue, secret, adminActive, isAdmin, demoMode, onNextSo
     if (demoMode) {
       onNextSong();
     } else {
-      const response = await fetch(apiUrl + "/songs/" + queue[0].id, {
+      const response = await fetch(apiUrl + "/songs/" + queue[0].id + "?played=1", {
         headers: { 'X-Queue-Secret': secret },
         method: 'DELETE',
       });

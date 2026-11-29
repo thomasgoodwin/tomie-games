@@ -17,7 +17,11 @@
 //
 // Requires yt-dlp on PATH: pip install --user yt-dlp
 //
-// Usage: npm run build-karaoke-index [-- --full]
+// After scraping, every link is checked against youtube's oembed endpoint
+// and songs that are private, deleted, or blocked from embedding are
+// dropped. Pass --skip-check to skip that step.
+//
+// Usage: npm run build-karaoke-index [-- --full] [-- --skip-check]
 
 import { spawn } from "node:child_process";
 import { writeFile, readFile } from "node:fs/promises";
@@ -29,6 +33,11 @@ import { detectLanguage } from "./detectLanguage.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const OUTPUT_PATH = path.join(__dirname, "..", "backend", "karaoke-index.json");
 const FULL_RESCRAPE = process.argv.includes("--full");
+const SKIP_CHECK = process.argv.includes("--skip-check");
+const CHECK_CONCURRENCY = 16;
+const CHECK_MAX_ATTEMPTS = 4;
+// if more than this share of songs looks dead, assume youtube is blocking us and remove nothing
+const CHECK_MAX_REMOVED_RATIO = 0.2;
 // How many consecutive already-known video IDs to see before concluding a
 // channel has no more new uploads. >1 tolerates a single deleted/reordered
 // video without stopping too early.
@@ -259,6 +268,72 @@ const loadPreviousById = async () => {
   return byId;
 };
 
+// oembed answers 401 when embedding is disabled and 400/403/404 when the video is private or gone
+const DEAD_STATUSES = new Map([
+  [400, "unavailable"],
+  [401, "embedding disabled"],
+  [403, "private"],
+  [404, "deleted"],
+]);
+
+const checkVideo = async (link) => {
+  const url = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(link)}`;
+  for (let attempt = 1; attempt <= CHECK_MAX_ATTEMPTS; attempt++) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) {
+        return { ok: true };
+      }
+      if (DEAD_STATUSES.has(response.status)) {
+        return { ok: false, reason: DEAD_STATUSES.get(response.status) };
+      }
+    } catch {
+      // network errors are retried like 429/5xx
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+  }
+  return { ok: true, inconclusive: true };
+};
+
+const removeUnavailable = async (songs) => {
+  console.log(`Checking ${songs.length} videos for embed blocks and private/deleted uploads ...`);
+  const results = new Array(songs.length);
+  let next = 0;
+  let done = 0;
+  const worker = async () => {
+    while (next < songs.length) {
+      const i = next++;
+      results[i] = await checkVideo(songs[i].link);
+      done += 1;
+      if (done % 1000 === 0) {
+        console.log(`  ${done}/${songs.length} checked`);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: CHECK_CONCURRENCY }, worker));
+
+  const kept = songs.filter((_, i) => results[i].ok);
+  const removedCount = songs.length - kept.length;
+  const inconclusive = results.filter((r) => r.inconclusive).length;
+  if (removedCount > songs.length * CHECK_MAX_REMOVED_RATIO) {
+    console.warn(`  ${removedCount} songs looked unavailable, which is suspiciously many; keeping all of them.`);
+    return songs;
+  }
+  const reasonCounts = {};
+  for (const { ok, reason } of results) {
+    if (!ok) {
+      reasonCounts[reason] = (reasonCounts[reason] ?? 0) + 1;
+    }
+  }
+  for (const [reason, count] of Object.entries(reasonCounts)) {
+    console.log(`  removed ${count} (${reason})`);
+  }
+  if (inconclusive) {
+    console.log(`  ${inconclusive} could not be checked and were kept`);
+  }
+  return kept;
+};
+
 const buildIndex = async () => {
   const previousById = await loadPreviousById();
   const knownIds = previousById.size ? new Set(previousById.keys()) : null;
@@ -301,9 +376,10 @@ const buildIndex = async () => {
     console.log(`  ${matched} new songs (${entries.length} videos checked)`);
   }
 
-  const songs = [...previousById.values(), ...newSongs];
+  const allSongs = [...previousById.values(), ...newSongs];
+  const songs = SKIP_CHECK ? allSongs : await removeUnavailable(allSongs);
   await writeFile(OUTPUT_PATH, JSON.stringify(songs, null, 2) + "\n");
-  console.log(`Wrote ${songs.length} songs to ${OUTPUT_PATH} (${newSongs.length} new)`);
+  console.log(`Wrote ${songs.length} songs to ${OUTPUT_PATH} (${newSongs.length} new, ${allSongs.length - songs.length} removed)`);
 
   const backendDir = path.join(__dirname, "..", "backend");
   await new Promise((resolve, reject) => {

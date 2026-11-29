@@ -33,6 +33,16 @@ db.prepare(`
 `).run();
 
 db.prepare(`
+  CREATE TABLE IF NOT EXISTS song_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    url TEXT NOT NULL,
+    played_at INTEGER NOT NULL
+  )
+`).run();
+db.prepare('CREATE INDEX IF NOT EXISTS song_history_url ON song_history (url)').run();
+
+db.prepare(`
   CREATE TABLE IF NOT EXISTS boards (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -386,12 +396,50 @@ app.patch('/songs', requireSecret, (req, res) => {
   }
 });
 
-// Remove a song by ID
+// Previously played songs, one row per url with its latest title and play count
+app.get('/songs/history', requireSecret, (req, res) => {
+  const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
+  try {
+    const history = db
+      .prepare(`
+        SELECT h.url, h.title, g.lastPlayed, g.playCount
+        FROM (
+          SELECT url, MAX(id) AS lastId, MAX(played_at) AS lastPlayed, COUNT(*) AS playCount
+          FROM song_history
+          GROUP BY url
+        ) g
+        JOIN song_history h ON h.id = g.lastId
+        ORDER BY g.lastPlayed DESC
+        LIMIT ?
+      `)
+      .all(limit);
+    res.json(history);
+  } catch (e) {
+    console.error(e);
+    res.status(500).send('Internal Error');
+  }
+});
+
+// Remove a song by ID. Pass ?played=1 when the song finished or was skipped
+// by the player so it gets recorded in the history.
 app.delete('/songs/:id', requireSecret, (req, res) => {
   const songId = req.params.id;
+  const played = req.query.played === '1';
   try {
-    const result = db.prepare('DELETE FROM songs WHERE id = ?').run(songId);
-    if (result.changes === 0) {
+    const removed = db.transaction(() => {
+      const song = db.prepare('SELECT title, url FROM songs WHERE id = ?').get(songId);
+      if (!song) {
+        return false;
+      }
+      if (played) {
+        db.prepare(
+          'INSERT INTO song_history (title, url, played_at) VALUES (?, ?, ?)'
+        ).run(song.title, song.url, Date.now());
+      }
+      db.prepare('DELETE FROM songs WHERE id = ?').run(songId);
+      return true;
+    })();
+    if (!removed) {
       return res.status(404).send('No song found with that ID');
     }
     io.to(secret).emit("queue:updated", {
