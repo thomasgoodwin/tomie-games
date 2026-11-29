@@ -1342,6 +1342,38 @@ export const PRICE_LIST = [
     "description": "Hire a pirate ship with 20 men, no questions asked. (p. 209)",
     "notes": ""
   },
+  {
+    "id": 169,
+    "category": "Buildings",
+    "name": "Village sept",
+    "price": 6000,
+    "description": "A small sept with a septon and seven-sided altars to the Seven. Counts as a small church for the rules.",
+    "notes": "Grants 250 Glory upon building"
+  },
+  {
+    "id": 170,
+    "category": "Buildings",
+    "name": "Sept",
+    "price": 12480,
+    "description": "A walled septry of about twenty brothers, with its own fields, brewhouse and library, like the Quiet Isle. Counts as a small abbey for the rules.",
+    "notes": "Grants 500 Glory upon building"
+  },
+  {
+    "id": 171,
+    "category": "Buildings",
+    "name": "Motherhouse",
+    "price": 5520,
+    "description": "A house for about twenty septas or silent sisters. Counts as a nunnery for the rules.",
+    "notes": "Grants 230 Glory upon building"
+  },
+  {
+    "id": 172,
+    "category": "Buildings",
+    "name": "Weirwood shrine or roadside heart tree",
+    "price": 6000,
+    "description": "A carved heart tree by the road or in a grove, with no one to tend it. Counts as a pagan shrine for the rules.",
+    "notes": "Grants 250 Glory upon building"
+  },
 ];
 
 export const CATEGORIES = [
@@ -1378,4 +1410,5 @@ export const CATEGORIES = [
   "Entertainment",
   "Companionship (per night)",
   "Waterfront",
+  "Buildings",
 ];

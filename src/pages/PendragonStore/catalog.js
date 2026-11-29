@@ -7,6 +7,7 @@ export const CATEGORY_GROUPS = [
   { name: "Provisions", categories: ["Food Supplies", "Food Stalls", "Feasts (per guest)", "Livestock", "Hounds & Hawks"] },
   { name: "Finery", categories: ["Clothier", "Tailor", "Jewelry", "Luxury Goods", "Tapestries"] },
   { name: "Hire & Services", categories: ["Services", "Maester / Scribe", "Sept", "Herald", "Entertainment", "Companionship (per night)", "Waterfront"] },
+  { name: "Holdings", categories: ["Buildings"] },
 ];
 
 // any category missing from the groups above still shows up, under "Other"
