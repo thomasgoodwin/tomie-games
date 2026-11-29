@@ -107,6 +107,8 @@ const YouTubePlayer = ({ queue, secret, adminActive, isAdmin, demoMode, onNextSo
 
   nextSongRef.current = nextSong;
 
+  const currentSong = started && !idle ? queue[0] : null;
+
   useEffect(() => {
     if (started && idle && queue.length > 0 && playerRef.current) {
       playerRef.current.loadVideoById(getYouTubeVideoID(queue[0].url));
@@ -119,6 +121,27 @@ const YouTubePlayer = ({ queue, secret, adminActive, isAdmin, demoMode, onNextSo
       ref={containerRef}
       style={{ width: "100%", aspectRatio: "16 / 9", borderRadius: "8px", overflow: "hidden", border: "2px solid rgba(6, 182, 212, 0.3)" }}
     />
+    {currentSong?.youtubeOnly && <div style={{
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: "1rem",
+      marginTop: ".75rem",
+      padding: ".6rem 1rem",
+      borderRadius: "8px",
+      background: "rgba(239, 68, 68, 0.12)",
+      border: "1px solid rgba(239, 68, 68, 0.45)",
+    }}>
+      <span>This song can't play in the embedded player.</span>
+      <a
+        href={`https://www.youtube.com/watch?v=${getYouTubeVideoID(currentSong.url)}`}
+        target="_blank"
+        rel="noreferrer"
+        style={{ color: "#EF4444", fontWeight: "600", whiteSpace: "nowrap" }}
+      >
+        Open on YouTube
+      </a>
+    </div>}
     {!started && <div
       style={{ position: "absolute", top: 0, left: 0, width: "100%", aspectRatio: "16 / 9", borderRadius: "8px", cursor: "not-allowed" }}
     />}

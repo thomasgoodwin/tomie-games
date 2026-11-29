@@ -4,6 +4,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { GoGrabber } from "react-icons/go";
 import { Button } from '@chakra-ui/react';
 import { GiCancel } from "react-icons/gi";
+import YoutubeOnlyBadge from './YoutubeOnlyBadge';
 
 const SortableItem = (props) => {
   const {
@@ -52,6 +53,7 @@ const SortableItem = (props) => {
       >
         {props.title}
       </span>
+      {props.youtubeOnly && <YoutubeOnlyBadge />}
       <Button
         colorPalette="red"
         size="xs"

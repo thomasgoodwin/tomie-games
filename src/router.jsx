@@ -2,6 +2,7 @@ import { createBrowserRouter } from "react-router-dom";
 import NotFound from "./pages/NotFound/NotFound";
 import Jeopardy from "./pages/Jeopardy/Jeopardy"
 import Karaoke from "./pages/Karaoke/Karaoke";
+import KaraokeAdmin from "./pages/KaraokeAdmin/KaraokeAdmin";
 import VillageSim from "./pages/VillageSim/VillageSim";
 import Monte from "./pages/Monte/Monte";
 import PendragonStore from "./pages/PendragonStore/PendragonStore";
@@ -23,6 +24,10 @@ const router = createBrowserRouter([
       {
         path: "karaoke/:id",
         element: <Karaoke />,
+      },
+      {
+        path: "karaoke-admin",
+        element: <KaraokeAdmin />,
       },
       {
         path: "village-sim",

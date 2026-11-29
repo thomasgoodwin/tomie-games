@@ -8,6 +8,7 @@ import {
   Checkbox,
 } from '@chakra-ui/react';
 import { isValidUrl } from "@/util";
+import YoutubeOnlyBadge from "./YoutubeOnlyBadge";
 
 const PAGE_SIZE = 20;
 const MAX_REROLLS = 5;
@@ -160,6 +161,7 @@ const DirectoryRow = ({ song, onAdd }) => {
             {song.artist || "Unknown Artist"}
           </div>
         </div>
+        {song.youtubeOnly && <YoutubeOnlyBadge />}
         {hasVariants && (
           <Button
             size="sm"
@@ -193,6 +195,7 @@ const DirectoryRow = ({ song, onAdd }) => {
                   <span style={{ opacity: 0.6 }}> · {variant.views.toLocaleString()} views</span>
                 )}
               </div>
+              {variant.youtubeOnly && <YoutubeOnlyBadge size="xs" />}
               <AddButton onAdd={onAdd} link={variant.link} title={song.title} size="xs" />
             </div>
           ))}
@@ -316,6 +319,7 @@ const LuckyPick = ({ apiUrl, secret, onAdd, onBack, rerollsUsed, onReroll, langu
           <div style={{ fontSize: ".9rem", opacity: 0.75, marginTop: ".15rem" }}>
             {song.artist || "Unknown Artist"}
           </div>
+          {song.youtubeOnly && <div style={{ marginTop: ".5rem" }}><YoutubeOnlyBadge /></div>}
           <div style={{ display: "flex", justifyContent: "center", gap: ".75rem", marginTop: "1rem" }}>
             <Button
               size="sm"

@@ -8,6 +8,7 @@ import { Server } from "socket.io";
 import { generateAdminToken, hashToken } from './auth.js';
 import { ensureDirectoryTable, syncDirectory } from './directorySync.js';
 import { setupMonte } from './monte.js';
+import { ensureSongRequestTable, recordSongRequest, isYoutubeOnly, setupSongRequestAdmin } from './songRequests.js';
 import { readFileSync, existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
@@ -31,6 +32,10 @@ db.prepare(`
     position INTEGER NOT NULL UNIQUE
   )
 `).run();
+if (!db.prepare('PRAGMA table_info(songs)').all().some((c) => c.name === 'youtube_only')) {
+  db.prepare('ALTER TABLE songs ADD COLUMN youtube_only INTEGER NOT NULL DEFAULT 0').run();
+}
+ensureSongRequestTable(db);
 
 db.prepare(`
   CREATE TABLE IF NOT EXISTS song_history (
@@ -64,7 +69,7 @@ ensureDirectoryTable(db);
 const directoryPath = path.join(__dirname, 'karaoke-index.json');
 if (existsSync(directoryPath)) {
   const directorySongs = JSON.parse(readFileSync(directoryPath, 'utf8'));
-  const currentCount = db.prepare('SELECT COUNT(*) AS count FROM directory_songs').get().count;
+  const currentCount = db.prepare('SELECT COUNT(*) AS count FROM directory_songs WHERE request_id IS NULL').get().count;
   if (currentCount !== directorySongs.length) {
     syncDirectory(db, directorySongs);
     console.log(`Synced ${directorySongs.length} songs into the queue directory.`);
@@ -76,7 +81,7 @@ app.use(express.json());
 app.use(cors({
   origin: process.env.FRONTEND_URL || "http://localhost:5173",
   credentials: true,
-  allowedHeaders: ["Content-Type", "X-Queue-Secret"],
+  allowedHeaders: ["Content-Type", "X-Queue-Secret", "X-Admin-Key"],
   methods: ["GET", "POST", "DELETE", "OPTIONS", "PATCH"],
 }));
 
@@ -128,26 +133,35 @@ const requireSecret = (req, res, next) => {
   next();
 };
 
-// Add a song
+setupSongRequestAdmin(app, db);
+
+// Add a song. blocked means youtube refused to give us a title, so the user
+// typed one and the link gets sent to the admin as a song request.
 app.post('/songs', requireSecret, (req, res) => {
-  const { id, title, url } = req.body;
+  const { id, title, url, blocked } = req.body;
 
   if (!id || !title || !url) {
     return res.status(400).send('Bad parameters');
   }
 
   try {
-    const nextPosition = db
-      .prepare('SELECT COALESCE(MAX(position), -1) + 1 AS pos FROM songs')
-      .get().pos;
-
-    db.prepare(
-      'INSERT INTO songs (id, title, url, position) VALUES (?, ?, ?, ?)'
-    ).run(id, title, url, nextPosition);
+    const youtubeOnly = db.transaction(() => {
+      if (blocked) {
+        recordSongRequest(db, url, title);
+      }
+      const flagged = isYoutubeOnly(db, url);
+      const nextPosition = db
+        .prepare('SELECT COALESCE(MAX(position), -1) + 1 AS pos FROM songs')
+        .get().pos;
+      db.prepare(
+        'INSERT INTO songs (id, title, url, position, youtube_only) VALUES (?, ?, ?, ?, ?)'
+      ).run(id, title, url, nextPosition, flagged ? 1 : 0);
+      return flagged;
+    })();
 
     io.to(secret).emit("queue:updated", {
       type: "song-added",
-      song: { id, title, url }
+      song: { id, title, url, youtubeOnly }
     });
 
     res.send('Track added successfully');
@@ -234,7 +248,7 @@ app.get('/directory', directoryLimiter, requireSecret, (req, res) => {
 
     const groups = db
       .prepare(`
-        SELECT g.firstId, g.variantCount, d.title, d.artist, d.link, d.views
+        SELECT g.firstId, g.variantCount, d.title, d.artist, d.link, d.views, d.youtube_only
         FROM (
           SELECT MIN(id) AS firstId, COUNT(*) AS variantCount
           FROM directory_songs ${where}
@@ -251,7 +265,7 @@ app.get('/directory', directoryLimiter, requireSecret, (req, res) => {
     // GROUP BY above before matching variants, or a trailing-period title
     // would only ever match itself and never join its group's other variants.
     const variantsByGroup = db.prepare(`
-      SELECT id, title, artist, link, views, channel
+      SELECT id, title, artist, link, views, channel, youtube_only = 1 AS youtubeOnly
       FROM directory_songs
       WHERE LOWER(RTRIM(title, '. ')) = LOWER(RTRIM(?, '. ')) AND LOWER(artist) = LOWER(?)
       ORDER BY views DESC
@@ -261,8 +275,11 @@ app.get('/directory', directoryLimiter, requireSecret, (req, res) => {
       artist: group.artist,
       link: group.link,
       views: group.views,
+      youtubeOnly: group.youtube_only === 1,
       variantCount: group.variantCount,
-      variants: group.variantCount > 1 ? variantsByGroup.all(group.title, group.artist) : undefined,
+      variants: group.variantCount > 1
+        ? variantsByGroup.all(group.title, group.artist).map((v) => ({ ...v, youtubeOnly: v.youtubeOnly === 1 }))
+        : undefined,
     }));
 
     res.json({ results, total, page, pageSize });
@@ -330,7 +347,7 @@ app.get('/directory/random', directoryLimiter, requireSecret, (req, res) => {
     const picked = pool[Math.floor(Math.random() * pool.length)];
 
     const song = db
-      .prepare('SELECT title, artist, link, views FROM directory_songs WHERE id = ?')
+      .prepare('SELECT title, artist, link, views, youtube_only FROM directory_songs WHERE id = ?')
       .get(picked.firstId);
 
     res.json({
@@ -338,6 +355,7 @@ app.get('/directory/random', directoryLimiter, requireSecret, (req, res) => {
       artist: song.artist,
       link: song.link,
       views: song.views,
+      youtubeOnly: song.youtube_only === 1,
       variantCount: picked.variantCount,
     });
   } catch (e) {
@@ -350,9 +368,9 @@ app.get('/directory/random', directoryLimiter, requireSecret, (req, res) => {
 app.get('/songs', requireSecret, (req, res) => {
   try {
     const songs = db
-      .prepare('SELECT * FROM songs ORDER BY position ASC')
+      .prepare('SELECT id, title, url, position, youtube_only FROM songs ORDER BY position ASC')
       .all();
-    res.json(songs);
+    res.json(songs.map(({ youtube_only, ...song }) => ({ ...song, youtubeOnly: youtube_only === 1 })));
   } catch (e) {
     console.error(e);
     res.status(500).send('Internal Error');

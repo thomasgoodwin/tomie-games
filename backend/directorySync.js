@@ -6,6 +6,9 @@ const ADDED_COLUMNS = [
   { name: 'views', type: 'INTEGER' },
   { name: 'channel', type: 'TEXT' },
   { name: 'language', type: 'TEXT' },
+  { name: 'youtube_only', type: 'INTEGER NOT NULL DEFAULT 0' },
+  // set on rows that came from an approved song request, which a rescrape keeps
+  { name: 'request_id', type: 'INTEGER' },
 ];
 
 export const ensureDirectoryTable = (db) => {
@@ -32,7 +35,7 @@ export const syncDirectory = (db, songs) => {
   ensureDirectoryTable(db);
   const insert = db.prepare('INSERT INTO directory_songs (title, artist, link, views, channel, language) VALUES (?, ?, ?, ?, ?, ?)');
   const insertAll = db.transaction((rows) => {
-    db.prepare('DELETE FROM directory_songs').run();
+    db.prepare('DELETE FROM directory_songs WHERE request_id IS NULL').run();
     for (const row of rows) {
       insert.run(row.title, row.artist, row.link, row.views ?? null, row.channel ?? null, row.language ?? null);
     }

@@ -60,7 +60,7 @@ const fetchAdmin = async (secret, clientId, setAdminActive, setIsAdmin) => {
   }
 }
 
-const sendAddRequest = async (apiUrl, secret, newLink, title) => {
+const sendAddRequest = async (apiUrl, secret, newLink, title, blocked) => {
   const response = await fetch(`${apiUrl}/songs`, {
     method: 'POST',
     headers: {
@@ -70,7 +70,8 @@ const sendAddRequest = async (apiUrl, secret, newLink, title) => {
     body: JSON.stringify({
       id: uuidv4(),
       url: newLink,
-      title: title
+      title: title,
+      blocked
     })
   });
   if (!response.ok) {
@@ -132,13 +133,13 @@ const Karaoke = () => {
     setQueue((prev) => prev.filter((song) => song.id !== id));
   };
 
-  const addSongWithTitle = async (link, title) => {
+  const addSongWithTitle = async (link, title, blocked = false) => {
     if (demoMode) {
-      setQueue((prev) => [...prev, { id: uuidv4(), url: link, title }]);
+      setQueue((prev) => [...prev, { id: uuidv4(), url: link, title, youtubeOnly: blocked }]);
       return true;
     }
     try {
-      await sendAddRequest(apiUrl, secret, link, title);
+      await sendAddRequest(apiUrl, secret, link, title, blocked);
       return true;
     } catch {
       return false;
@@ -302,6 +303,7 @@ const Karaoke = () => {
             key={song.id}
             id={song.id}
             title={song.title}
+            youtubeOnly={song.youtubeOnly}
             apiUrl={apiUrl}
             secret={secret}
             demoMode={demoMode}
@@ -415,6 +417,9 @@ const Karaoke = () => {
                 <p>
                   Please input a name manually so we know which song it is on the queue.
                 </p>
+                <p>
+                  We'll also send it to the admin so it can be added to the directory.
+                </p>
                 <Input
                   size="md"
                   value={manualTitle}
@@ -434,7 +439,7 @@ const Karaoke = () => {
                   variant='ghost'
                   onClick={() => {
                     setShowManualTitleModal(false);
-                    addSongWithTitle(newLink, manualTitle);
+                    addSongWithTitle(newLink, manualTitle, true);
                     setManualTitle("");
                     setNewLink("");
                   }}
