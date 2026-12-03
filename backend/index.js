@@ -121,10 +121,11 @@ setupRooms(app, db, io, auth, rooms);
 setupUserSongs(app, db, auth, rooms, directoryLimiter);
 setupSongRequestAdmin(app, db, auth);
 
-// blocked songs had a typed title youtube wouldn't give us, so they become song requests. fromPaste also saves to the bank
+// blocked songs had a typed title youtube wouldn't give us, so they become song requests and go in the host's bank
 app.post('/songs', requireRoom, auth.optionalUser, (req, res) => {
   const { id, url, blocked, fromPaste } = req.body;
   const title = String(req.body.title ?? '').trim().slice(0, MAX_TITLE_LENGTH);
+  const language = String(req.body.language ?? '').trim().slice(0, MAX_TITLE_LENGTH) || null;
 
   if (!id || !title || !url || !getYouTubeVideoId(url)) {
     return res.status(400).send('Bad parameters');
@@ -137,7 +138,8 @@ app.post('/songs', requireRoom, auth.optionalUser, (req, res) => {
         return null;
       }
       if (blocked) {
-        recordSongRequest(db, url, title);
+        recordSongRequest(db, url, title, language);
+        saveToBank(db, req.room.owner_id, { link: url, title, language });
       }
       if (fromPaste && req.user) {
         saveToBank(db, req.user.id, { link: url, title });

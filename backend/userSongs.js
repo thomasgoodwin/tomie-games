@@ -15,10 +15,15 @@ export const ensureUserSongTable = (db) => {
       link TEXT NOT NULL,
       title TEXT NOT NULL,
       artist TEXT,
+      language TEXT,
       created_at INTEGER NOT NULL,
       UNIQUE(user_id, video_id)
     )
   `);
+  const columns = db.prepare('PRAGMA table_info(user_songs)').all().map((c) => c.name);
+  if (!columns.includes('language')) {
+    db.exec('ALTER TABLE user_songs ADD COLUMN language TEXT');
+  }
 };
 
 const toUserSong = (row) => ({
@@ -27,11 +32,12 @@ const toUserSong = (row) => ({
   link: row.link,
   title: row.title,
   artist: row.artist,
+  language: row.language,
   createdAt: row.created_at,
 });
 
 // returns { song, created }, or null when the link or title is unusable or the bank is full
-export const saveToBank = (db, userId, { link, title, artist }) => {
+export const saveToBank = (db, userId, { link, title, artist, language }) => {
   const videoId = getYouTubeVideoId(link);
   const cleanTitle = cleanText(title);
   if (!videoId || !cleanTitle) {
@@ -46,9 +52,9 @@ export const saveToBank = (db, userId, { link, title, artist }) => {
     return null;
   }
   const { lastInsertRowid } = db.prepare(`
-    INSERT INTO user_songs (user_id, video_id, link, title, artist, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(userId, videoId, `https://www.youtube.com/watch?v=${videoId}`, cleanTitle, cleanText(artist) || null, Date.now());
+    INSERT INTO user_songs (user_id, video_id, link, title, artist, language, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(userId, videoId, `https://www.youtube.com/watch?v=${videoId}`, cleanTitle, cleanText(artist) || null, cleanText(language) || null, Date.now());
   return { song: toUserSong(db.prepare('SELECT * FROM user_songs WHERE id = ?').get(lastInsertRowid)), created: true };
 };
 

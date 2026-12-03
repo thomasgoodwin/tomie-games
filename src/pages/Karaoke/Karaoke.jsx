@@ -8,13 +8,7 @@ import { useSongBank } from "@/components/Custom/useSongBank";
 import { apiFetch, apiJson, DEMO_ROOM } from "@/components/Custom/karaokeApi";
 import { v4 as uuidv4 } from 'uuid';
 import { motion } from "motion/react";
-import {
-  Dialog,
-  Portal,
-  Input,
-  Button,
-  QrCode
-} from '@chakra-ui/react';
+import { Button, QrCode } from '@chakra-ui/react';
 import {
   DndContext,
   closestCenter,
@@ -31,6 +25,7 @@ import {
 } from '@dnd-kit/sortable';
 import SortableItem from "@/components/Custom/SortableItem";
 import AddSongModal from "@/components/Custom/AddSongModal";
+import BlockedSongDialog from "@/components/Custom/BlockedSongDialog";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 
 
@@ -41,7 +36,7 @@ const fetchRoom = (roomCode, token, clientId) => apiJson(
   { roomCode, token }
 );
 
-const sendAddRequest = async (roomCode, token, newLink, title, blocked, fromPaste) => {
+const sendAddRequest = async (roomCode, token, newLink, title, blocked, fromPaste, language) => {
   const response = await apiFetch("/songs", {
     method: 'POST',
     roomCode,
@@ -52,6 +47,7 @@ const sendAddRequest = async (roomCode, token, newLink, title, blocked, fromPast
       title,
       blocked,
       fromPaste,
+      language,
     },
   });
   if (!response.ok) {
@@ -100,7 +96,6 @@ const Karaoke = ({ roomCode }) => {
   const [roomInfo, setRoomInfo] = useState(null);
   const [playerError, setPlayerError] = useState(null);
   const [newLink, setNewLink] = useState("");
-  const [manualTitle, setManualTitle] = useState("");
   const [showManualTitleModal, setShowManualTitleModal] = useState(false);
   const [showAddSongModal, setShowAddSongModal] = useState(false);
   const [queueCollapsed, setQueueCollapsed] = useState(false);
@@ -130,14 +125,14 @@ const Karaoke = ({ roomCode }) => {
     setQueue((prev) => prev.filter((song) => song.id !== id));
   };
 
-  const addSongWithTitle = async (link, title, blocked = false, fromPaste = false) => {
+  const addSongWithTitle = async (link, title, blocked = false, fromPaste = false, language = null) => {
     if (demoMode) {
       setQueue((prev) => [...prev, { id: uuidv4(), url: link, title, youtubeOnly: blocked }]);
       return true;
     }
     try {
-      await sendAddRequest(roomCode, token, link, title, blocked, fromPaste);
-      if (fromPaste && token) {
+      await sendAddRequest(roomCode, token, link, title, blocked, fromPaste, language);
+      if ((fromPaste || (blocked && isOwner)) && token) {
         bank.refresh();
       }
       return true;
@@ -360,62 +355,17 @@ const Karaoke = ({ roomCode }) => {
       </div>
     </div>}
     <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", justifyContent: isAdmin ? "space-between" : "center", width: "100%", gap: "2rem" }}>
-      <Dialog.Root
-        role="alertdialog"
-        motionPreset="slide-in-bottom"
-        lazyMount
+      <BlockedSongDialog
         open={showManualTitleModal}
-        onOpenChange={(e) => setShowManualTitleModal(e.open)}
-      >
-        <Portal>
-          <Dialog.Backdrop />
-          <Dialog.Positioner>
-            <Dialog.Content>
-              <Dialog.Header>
-                <Dialog.Title>Set a Title Manually</Dialog.Title>
-              </Dialog.Header>
-              <Dialog.Body>
-                <p>
-                  This song is blocked by the karaoke site but can still be played on youtube.
-                </p>
-                <p>
-                  Please input a name manually so we know which song it is on the queue.
-                </p>
-                <p>
-                  We'll also send it to the admin so it can be added to the directory.
-                </p>
-                <Input
-                  size="md"
-                  value={manualTitle}
-                  placeholder="Title..."
-                  variant="subtle"
-                  backgroundColor={"white"}
-                  height="50px"
-                  color="black"
-                  onChange={(e) => {
-                    setManualTitle(e.target.value)
-                  }}
-                />
-              </Dialog.Body>
-              <Dialog.Footer>
-                <Button
-                  disabled={manualTitle.length < 3}
-                  variant='ghost'
-                  onClick={() => {
-                    setShowManualTitleModal(false);
-                    addSongWithTitle(newLink, manualTitle, true);
-                    setManualTitle("");
-                    setNewLink("");
-                  }}
-                >
-                  Confirm
-                </Button>
-              </Dialog.Footer>
-
-            </Dialog.Content>
-          </Dialog.Positioner>
-        </Portal>
-      </Dialog.Root>
+        onOpenChange={setShowManualTitleModal}
+        roomCode={roomCode}
+        demoMode={demoMode}
+        onConfirm={(title, language) => {
+          setShowManualTitleModal(false);
+          addSongWithTitle(newLink, title, true, false, language);
+          setNewLink("");
+        }}
+      />
       <AddSongModal
         open={showAddSongModal}
         onOpenChange={setShowAddSongModal}

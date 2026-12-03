@@ -46,16 +46,16 @@ export const ensureSongRequestTable = (db) => {
 };
 
 // called when someone had to type a title because youtube wouldn't give us one
-export const recordSongRequest = (db, url, requestedTitle) => {
+export const recordSongRequest = (db, url, requestedTitle, language = null) => {
   const videoId = getYouTubeVideoId(url);
   if (!videoId) {
     return;
   }
   db.prepare(`
-    INSERT INTO song_requests (video_id, url, requested_title, created_at)
-    VALUES (?, ?, ?, ?)
+    INSERT INTO song_requests (video_id, url, requested_title, language, created_at)
+    VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(video_id) DO UPDATE SET request_count = request_count + 1
-  `).run(videoId, url, requestedTitle, Date.now());
+  `).run(videoId, url, requestedTitle, language, Date.now());
 };
 
 // any video that has ever been requested is one the embedded player can't load
