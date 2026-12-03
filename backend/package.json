@@ -17,7 +17,6 @@
     "express": "^5.2.1",
     "express-rate-limit": "^8.2.1",
     "google-auth-library": "^11.3.4",
-    "socket.io": "^4.8.3",
-    "sqlite3": "^5.1.7"
+    "socket.io": "^4.8.3"
   }
 }
