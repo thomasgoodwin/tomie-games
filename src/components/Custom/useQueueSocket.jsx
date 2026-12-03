@@ -1,25 +1,32 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { getSocket } from "./Socket";
 
-export const useQueueSocket = (secret, onSongAdded, onSongRemoved, onAllSongsRemoved, onAdminChanged, onQueueReordered) => {
-  useEffect(() => {
-    if (!secret) {
-      return
-    };
+// handlers are read through a ref so the listener always calls the latest ones without resubscribing
+export const useQueueSocket = (roomCode, handlers) => {
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
 
-    const socket = getSocket(secret);
+  useEffect(() => {
+    if (!roomCode) {
+      return;
+    }
+
+    const socket = getSocket(roomCode);
 
     const handler = (payload) => {
+      const h = handlersRef.current;
       if (payload.type === "song-added") {
-        onSongAdded(payload.song);
+        h.onSongAdded?.(payload.song);
       } else if (payload.type === "song-removed") {
-        onSongRemoved(payload.id);
+        h.onSongRemoved?.(payload.id);
       } else if (payload.type === "all-songs-removed") {
-        onAllSongsRemoved();
+        h.onAllSongsRemoved?.();
       } else if (payload.type === "admin-changed") {
-        onAdminChanged(payload.newId);
+        h.onAdminChanged?.();
       } else if (payload.type === "queue-reordered") {
-        onQueueReordered(payload.currentIndex, payload.newIndex);
+        h.onQueueReordered?.(payload.currentIndex, payload.newIndex);
+      } else if (payload.type === "room-closed") {
+        h.onRoomClosed?.();
       }
     };
     socket.on("queue:updated", handler);
@@ -27,5 +34,5 @@ export const useQueueSocket = (secret, onSongAdded, onSongRemoved, onAllSongsRem
     return () => {
       socket.off("queue:updated", handler);
     };
-  }, [secret, onSongAdded, onSongRemoved, onAllSongsRemoved]);
-}
+  }, [roomCode]);
+};

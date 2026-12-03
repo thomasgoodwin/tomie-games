@@ -5,6 +5,8 @@ import { GoGrabber } from "react-icons/go";
 import { Button } from '@chakra-ui/react';
 import { GiCancel } from "react-icons/gi";
 import YoutubeOnlyBadge from './YoutubeOnlyBadge';
+import SaveToBankButton from './SaveToBankButton';
+import { apiFetch } from './karaokeApi';
 
 const SortableItem = (props) => {
   const {
@@ -54,6 +56,7 @@ const SortableItem = (props) => {
         {props.title}
       </span>
       {props.youtubeOnly && <YoutubeOnlyBadge />}
+      <SaveToBankButton bank={props.bank} link={props.url} title={props.title} size="xs" />
       <Button
         colorPalette="red"
         size="xs"
@@ -62,14 +65,10 @@ const SortableItem = (props) => {
             props.onDelete(props.id);
             return;
           }
-          console.log('test', props.apiUrl + "/songs/" + props.id)
-          const response = await fetch(props.apiUrl + "/songs/" + props.id, {
+          const response = await apiFetch("/songs/" + props.id, {
             method: "DELETE",
-            headers: {
-              'X-Queue-Secret': props.secret
-            }
+            roomCode: props.roomCode,
           });
-          console.log(response)
           if (!response.ok) {
             console.error("Failed to delete song from queue.")
           }

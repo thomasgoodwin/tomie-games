@@ -1,5 +1,3 @@
-import crypto from 'crypto';
-
 const YOUTUBE_HOSTS = new Set(['youtube.com', 'm.youtube.com', 'youtu.be', 'music.youtube.com']);
 const STATUSES = ['pending', 'approved', 'rejected'];
 
@@ -69,20 +67,6 @@ export const isYoutubeOnly = (db, url) => {
   return !!db.prepare('SELECT 1 FROM song_requests WHERE video_id = ?').get(videoId);
 };
 
-const hashKey = (key) => crypto.createHash('sha256').update(String(key)).digest();
-
-const requireAdminKey = (req, res, next) => {
-  const adminKey = process.env.ADMIN_KEY;
-  if (!adminKey) {
-    return res.status(503).send('ADMIN_KEY is not configured on the server');
-  }
-  const provided = req.get('X-Admin-Key') || '';
-  if (!crypto.timingSafeEqual(hashKey(provided), hashKey(adminKey))) {
-    return res.status(403).send('Bad admin key');
-  }
-  next();
-};
-
 const toRequest = (row) => ({
   id: row.id,
   videoId: row.video_id,
@@ -97,8 +81,8 @@ const toRequest = (row) => ({
   reviewedAt: row.reviewed_at,
 });
 
-export const setupSongRequestAdmin = (app, db) => {
-  app.get('/admin/song-requests', requireAdminKey, (req, res) => {
+export const setupSongRequestAdmin = (app, db, auth) => {
+  app.get('/admin/song-requests', auth.requireSiteAdmin, (req, res) => {
     const status = STATUSES.includes(req.query.status) ? req.query.status : 'pending';
     try {
       const rows = db
@@ -128,7 +112,7 @@ export const setupSongRequestAdmin = (app, db) => {
   });
 
   // approving also works on an approved request, which just edits its directory entry
-  app.post('/admin/song-requests/:id/approve', requireAdminKey, (req, res) => {
+  app.post('/admin/song-requests/:id/approve', auth.requireSiteAdmin, (req, res) => {
     const title = (req.body.title || '').trim();
     const artist = (req.body.artist || '').trim();
     const language = (req.body.language || '').trim() || 'English';
@@ -170,7 +154,7 @@ export const setupSongRequestAdmin = (app, db) => {
   });
 
   // rejecting an approved request also pulls it back out of the directory
-  app.post('/admin/song-requests/:id/reject', requireAdminKey, (req, res) => {
+  app.post('/admin/song-requests/:id/reject', auth.requireSiteAdmin, (req, res) => {
     try {
       const rejected = db.transaction(() => {
         const result = db

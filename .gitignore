@@ -27,3 +27,8 @@ dist-ssr
 .env
 .env.*
 !.env.example
+
+# the database holds user accounts so it must never be overwritten by a deploy
+backend/mydatabase.db
+backend/mydatabase.db-wal
+backend/mydatabase.db-shm

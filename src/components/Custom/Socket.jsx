@@ -1,14 +1,21 @@
 import { io } from "socket.io-client";
-import { isLocalhost } from "@/util";
+import { apiUrl } from "./karaokeApi";
 
 let socket = null;
+let socketRoomCode = null;
 
-export const getSocket = (secret) => {
+export const getSocket = (roomCode) => {
+  if (socket && socketRoomCode !== roomCode) {
+    socket.disconnect();
+    socket = null;
+  }
   if (!socket) {
-    socket = io(isLocalhost() ? import.meta.env.VITE_LOCAL_URL : import.meta.env.VITE_BACKEND_URL, {
-      auth: { secret },
+    socket = io(apiUrl, {
+      auth: { roomCode },
       transports: ["websocket"],
+      forceNew: true,
     });
+    socketRoomCode = roomCode;
   }
   return socket;
-}
+};

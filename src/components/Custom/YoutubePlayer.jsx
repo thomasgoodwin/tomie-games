@@ -1,7 +1,7 @@
 import { Button } from "@chakra-ui/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, useEffect, useRef } from "react";
-import { isLocalhost } from "@/util";
+import { apiFetch } from "./karaokeApi";
 
 const END_OF_SONG_CODE = 0;
 
@@ -28,14 +28,13 @@ const loadYouTubeAPI = () => {
   });
 }
 
-const YouTubePlayer = ({ queue, secret, adminActive, isAdmin, demoMode, onNextSong }) => {
+const YouTubePlayer = ({ queue, roomCode, demoMode, onNextSong }) => {
   const playerRef = useRef(null);
   const containerRef = useRef(null);
   const nextSongRef = useRef(null);
   const [started, setStarted] = useState(false);
   const [idle, setIdle] = useState(false);
   const [error, setError] = useState("")
-  const apiUrl = isLocalhost() ? import.meta.env.VITE_LOCAL_URL : import.meta.env.VITE_BACKEND_URL;
 
   const onPlayerStateChange = (e) => {
     if (e.data === END_OF_SONG_CODE) {
@@ -89,8 +88,8 @@ const YouTubePlayer = ({ queue, secret, adminActive, isAdmin, demoMode, onNextSo
     if (demoMode) {
       onNextSong();
     } else {
-      const response = await fetch(apiUrl + "/songs/" + queue[0].id + "?played=1", {
-        headers: { 'X-Queue-Secret': secret },
+      const response = await apiFetch("/songs/" + queue[0].id + "?played=1", {
+        roomCode,
         method: 'DELETE',
       });
       if (!response.ok) {

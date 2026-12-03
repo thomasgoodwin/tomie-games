@@ -23,22 +23,22 @@ export const getYouTubeTitle = async (videoUrl) => {
   return data.title;
 };
 
-export const isValidUrl = (input) => {
+export const getYouTubeVideoId = (input) => {
   if (typeof input !== "string") {
-    return false;
+    return null;
   }
 
   let url;
   try {
     url = new URL(input.trim());
   } catch {
-    return false;
+    return null;
   }
 
   const hostname = url.hostname.replace(/^www\./, "");
 
   if (!new Set(["youtube.com", "m.youtube.com", "youtu.be", "music.youtube.com"]).has(hostname)) {
-    return false;
+    return null;
   }
 
   let videoId = null;
@@ -49,8 +49,12 @@ export const isValidUrl = (input) => {
     videoId = url.searchParams.get("v");
   } else {
     const match = url.pathname.match(/^\/(embed|shorts|v)\/([^/?#&]+)/);
-    if (match) { videoId = match[2]; }
+    if (match) {
+      videoId = match[2];
+    }
   }
 
-  return /^[a-zA-Z0-9_-]{11}$/.test(videoId || "");
+  return /^[a-zA-Z0-9_-]{11}$/.test(videoId || "") ? videoId : null;
 };
+
+export const isValidUrl = (input) => getYouTubeVideoId(input) !== null;

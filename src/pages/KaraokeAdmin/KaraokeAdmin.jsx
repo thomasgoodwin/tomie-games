@@ -1,33 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Input, Tabs } from "@chakra-ui/react";
-import { isLocalhost } from "@/util";
+import { useAuth } from "@/components/Custom/authContext";
+import { apiFetch } from "@/components/Custom/karaokeApi";
+import GoogleSignInButton from "@/components/Custom/GoogleSignInButton";
 
-const KEY_STORAGE = "karaokeAdminKey";
 const STATUSES = [
   { value: "pending", label: "Pending" },
   { value: "approved", label: "Approved" },
   { value: "rejected", label: "Rejected" },
 ];
-
-const readStoredKey = () => {
-  try {
-    return localStorage.getItem(KEY_STORAGE) || "";
-  } catch {
-    return "";
-  }
-};
-
-const storeKey = (key) => {
-  try {
-    if (key) {
-      localStorage.setItem(KEY_STORAGE, key);
-    } else {
-      localStorage.removeItem(KEY_STORAGE);
-    }
-  } catch {
-    // storage can be blocked, the key then only lasts for this visit
-  }
-};
 
 const formatDate = (timestamp) => {
   if (!timestamp) {
@@ -123,9 +104,8 @@ const RequestCard = ({ request, onApprove, onReject }) => {
 };
 
 const KaraokeAdmin = () => {
-  const apiUrl = isLocalhost() ? import.meta.env.VITE_LOCAL_URL : import.meta.env.VITE_BACKEND_URL;
-  const [adminKey, setAdminKey] = useState(readStoredKey);
-  const [keyInput, setKeyInput] = useState("");
+  const { token, user, loading: authLoading } = useAuth();
+  const isAdmin = !!user?.isAdmin;
   const [status, setStatus] = useState("pending");
   const [requests, setRequests] = useState([]);
   const [languages, setLanguages] = useState([]);
@@ -133,25 +113,15 @@ const KaraokeAdmin = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  const adminFetch = useCallback((path, options = {}) => fetch(`${apiUrl}${path}`, {
-    ...options,
-    headers: { "Content-Type": "application/json", "X-Admin-Key": adminKey, ...options.headers },
-  }), [apiUrl, adminKey]);
-
-  const signOut = () => {
-    storeKey("");
-    setAdminKey("");
-  };
+  const adminFetch = useCallback((path, options = {}) => apiFetch(path, { ...options, token }), [token]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const response = await adminFetch(`/admin/song-requests?status=${status}`);
-      if (response.status === 403) {
-        storeKey("");
-        setAdminKey("");
-        setError("That admin key was rejected.");
+      if (response.status === 401 || response.status === 403) {
+        setError("Your account isn't allowed to review song requests.");
         return;
       }
       if (!response.ok) {
@@ -169,15 +139,15 @@ const KaraokeAdmin = () => {
   }, [adminFetch, status]);
 
   useEffect(() => {
-    if (adminKey) {
+    if (isAdmin) {
       load();
     }
-  }, [adminKey, load]);
+  }, [isAdmin, load]);
 
   const approve = async (request, fields) => {
     const response = await adminFetch(`/admin/song-requests/${request.id}/approve`, {
       method: "POST",
-      body: JSON.stringify(fields),
+      json: fields,
     });
     if (response.ok) {
       await load();
@@ -202,34 +172,25 @@ const KaraokeAdmin = () => {
     marginBottom: "1rem",
   }}>Song Requests</h2>;
 
-  if (!adminKey) {
-    return <div style={{ maxWidth: "420px", margin: "0 auto", padding: "2rem 1rem" }}>
+  if (authLoading) {
+    return <p>Loading...</p>;
+  }
+
+  if (!isAdmin) {
+    return <div style={{ maxWidth: "420px", margin: "0 auto", padding: "2rem 1rem", display: "flex", flexDirection: "column", alignItems: "center", gap: "1rem" }}>
       {heading}
-      {error && <p style={{ color: "#EF4444", marginBottom: ".75rem" }}>{error}</p>}
-      <form
-        style={{ display: "flex", gap: ".5rem" }}
-        onSubmit={(e) => {
-          e.preventDefault();
-          const key = keyInput.trim();
-          if (key) {
-            storeKey(key);
-            setAdminKey(key);
-            setKeyInput("");
-          }
-        }}
-      >
-        <Input type="password" placeholder="Admin key" value={keyInput} onChange={(e) => setKeyInput(e.target.value)} />
-        <Button type="submit" background="#06B6D4" color="white" _hover={{ background: "#0891B2" }} disabled={!keyInput.trim()}>
-          Sign in
-        </Button>
-      </form>
+      {user
+        ? <p>Your account isn't allowed to review song requests.</p>
+        : <>
+          <p>Sign in with an admin Google account.</p>
+          <GoogleSignInButton size="large" />
+        </>}
     </div>;
   }
 
   return <div style={{ maxWidth: "900px", margin: "0 auto", padding: "1rem" }}>
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
       {heading}
-      <Button size="sm" variant="ghost" onClick={signOut}>Sign out</Button>
     </div>
     <datalist id="karaoke-admin-languages">
       {languages.map((l) => <option key={l} value={l} />)}

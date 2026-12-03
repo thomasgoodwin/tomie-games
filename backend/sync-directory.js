@@ -6,17 +6,20 @@
 //
 // Usage: node sync-directory.js   (run from the backend/ directory)
 
+import 'dotenv/config';
 import Database from 'better-sqlite3';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
 import { syncDirectory } from './directorySync.js';
+import { dbPath, ensureDbDirectory } from './dbPath.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const songs = JSON.parse(readFileSync(path.join(__dirname, 'karaoke-index.json'), 'utf8'));
-const db = new Database(path.join(__dirname, 'mydatabase.db'));
+ensureDbDirectory();
+const db = new Database(dbPath);
 syncDirectory(db, songs);
 db.close();
 
-console.log(`Synced ${songs.length} songs into backend/mydatabase.db`);
+console.log(`Synced ${songs.length} songs into ${dbPath}`);

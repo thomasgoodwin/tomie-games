@@ -9,12 +9,14 @@ import {
 } from '@chakra-ui/react';
 import { isValidUrl } from "@/util";
 import YoutubeOnlyBadge from "./YoutubeOnlyBadge";
+import SaveToBankButton from "./SaveToBankButton";
+import { apiJson } from "./karaokeApi";
 
 const PAGE_SIZE = 20;
 const MAX_REROLLS = 5;
 const DEFAULT_LANGUAGES = ["English"];
 
-const fetchDirectory = async (apiUrl, secret, { q, page, languages }) => {
+const fetchDirectory = (roomCode, { q, page, languages }) => {
   const params = new URLSearchParams({ page, pageSize: PAGE_SIZE });
   if (q) {
     params.set("q", q);
@@ -22,47 +24,39 @@ const fetchDirectory = async (apiUrl, secret, { q, page, languages }) => {
   if (languages?.length) {
     params.set("languages", languages.join(","));
   }
-  const response = await fetch(`${apiUrl}/directory?${params}`, {
-    headers: { 'X-Queue-Secret': secret },
-  });
-  if (!response.ok) {
-    throw new Error('Failed to fetch directory');
-  }
-  return response.json();
+  return apiJson(`/directory?${params}`, { roomCode });
 };
 
-const fetchRandomSong = async (apiUrl, secret, reroll = 0, languages = []) => {
+const fetchRandomSong = (roomCode, reroll = 0, languages = []) => {
   const params = new URLSearchParams({ reroll });
   if (languages.length) {
     params.set("languages", languages.join(","));
   }
-  const response = await fetch(`${apiUrl}/directory/random?${params}`, {
-    headers: { 'X-Queue-Secret': secret },
-  });
-  if (!response.ok) {
-    throw new Error('Failed to pick a random song');
-  }
-  return response.json();
+  return apiJson(`/directory/random?${params}`, { roomCode });
 };
 
-const fetchLanguages = async (apiUrl, secret) => {
-  const response = await fetch(`${apiUrl}/directory/languages`, {
-    headers: { 'X-Queue-Secret': secret },
-  });
-  if (!response.ok) {
-    throw new Error('Failed to fetch languages');
+const fetchLanguages = (roomCode) => apiJson("/directory/languages", { roomCode });
+
+const fetchHistory = (roomCode) => apiJson("/songs/history", { roomCode });
+
+const fetchBank = (roomCode, token, q) => {
+  const params = new URLSearchParams();
+  if (q) {
+    params.set("q", q);
   }
-  return response.json();
+  return apiJson(`/bank?${params}`, { roomCode, token });
 };
 
-const fetchHistory = async (apiUrl, secret) => {
-  const response = await fetch(`${apiUrl}/songs/history`, {
-    headers: { 'X-Queue-Secret': secret },
-  });
-  if (!response.ok) {
-    throw new Error('Failed to fetch history');
-  }
-  return response.json();
+const rowStyle = {
+  display: "flex",
+  alignItems: "center",
+  gap: ".5rem",
+  margin: ".35rem 0px",
+  padding: ".5rem .75rem",
+  border: "1px solid rgba(6, 182, 212, 0.3)",
+  borderLeft: "3px solid #06B6D4",
+  borderRadius: "6px",
+  background: "rgba(6, 182, 212, 0.06)",
 };
 
 const formatPlayedAt = (timestamp) => {
@@ -138,7 +132,7 @@ const AddButton = ({ onAdd, link, title, size = "sm" }) => {
 // groups those into one row with a representative "first" link/title (what
 // the row's own Add button uses) plus the full per-channel variant list,
 // expandable here so someone can pick a specific channel's version instead.
-const DirectoryRow = ({ song, onAdd }) => {
+const DirectoryRow = ({ song, onAdd, bank }) => {
   const [expanded, setExpanded] = useState(false);
   const hasVariants = song.variantCount > 1 && song.variants?.length > 0;
   return (
@@ -172,6 +166,7 @@ const DirectoryRow = ({ song, onAdd }) => {
             {song.variantCount} versions {expanded ? "▲" : "▼"}
           </Button>
         )}
+        <SaveToBankButton bank={bank} link={song.link} title={song.title} artist={song.artist} />
         <AddButton onAdd={onAdd} link={song.link} title={song.title} />
       </div>
       {hasVariants && expanded && (
@@ -196,6 +191,7 @@ const DirectoryRow = ({ song, onAdd }) => {
                 )}
               </div>
               {variant.youtubeOnly && <YoutubeOnlyBadge size="xs" />}
+              <SaveToBankButton bank={bank} link={variant.link} title={song.title} artist={song.artist} size="xs" />
               <AddButton onAdd={onAdd} link={variant.link} title={song.title} size="xs" />
             </div>
           ))}
@@ -205,14 +201,14 @@ const DirectoryRow = ({ song, onAdd }) => {
   );
 };
 
-const HistoryList = ({ apiUrl, secret, onAdd }) => {
+const HistoryList = ({ roomCode, onAdd, bank }) => {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetchHistory(apiUrl, secret)
+    fetchHistory(roomCode)
       .then((data) => {
         if (!cancelled) {
           setHistory(data);
@@ -229,7 +225,7 @@ const HistoryList = ({ apiUrl, secret, onAdd }) => {
         }
       });
     return () => { cancelled = true; };
-  }, [apiUrl, secret]);
+  }, [roomCode]);
 
   return (
     <div style={{ marginTop: "1rem", maxHeight: "400px", overflowY: "auto" }}>
@@ -237,17 +233,7 @@ const HistoryList = ({ apiUrl, secret, onAdd }) => {
       {!loading && error && <p>{error}</p>}
       {!loading && !error && history.length === 0 && <p>No songs have been played yet.</p>}
       {!loading && !error && history.map((song) => (
-        <div key={song.url} style={{
-          display: "flex",
-          alignItems: "center",
-          gap: ".5rem",
-          margin: ".35rem 0px",
-          padding: ".5rem .75rem",
-          border: "1px solid rgba(6, 182, 212, 0.3)",
-          borderLeft: "3px solid #06B6D4",
-          borderRadius: "6px",
-          background: "rgba(6, 182, 212, 0.06)",
-        }}>
+        <div key={song.url} style={rowStyle}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: "1rem", fontWeight: "600", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               {song.title}
@@ -257,9 +243,99 @@ const HistoryList = ({ apiUrl, secret, onAdd }) => {
               {song.playCount > 1 && <span> · {song.playCount} times</span>}
             </div>
           </div>
+          <SaveToBankButton bank={bank} link={song.url} title={song.title} />
           <AddButton onAdd={onAdd} link={song.url} title={song.title} />
         </div>
       ))}
+    </div>
+  );
+};
+
+const BankSection = ({ heading, songs, onAdd, bank, empty }) => (
+  <div style={{ marginTop: "1rem" }}>
+    <div style={{ fontWeight: "700", fontSize: ".95rem", opacity: 0.85 }}>{heading}</div>
+    {songs.length === 0 && <p style={{ fontSize: ".9rem", opacity: 0.7, marginTop: ".35rem" }}>{empty}</p>}
+    {songs.map((song) => (
+      <div key={song.videoId} style={rowStyle}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: "1rem", fontWeight: "600", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {song.title}
+          </div>
+          <div style={{ fontSize: ".85rem", opacity: 0.75, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {song.artist || "Unknown Artist"}
+          </div>
+        </div>
+        <SaveToBankButton bank={bank} link={song.link} title={song.title} artist={song.artist} />
+        <AddButton onAdd={onAdd} link={song.link} title={song.title} />
+      </div>
+    ))}
+  </div>
+);
+
+const BankList = ({ roomCode, token, isOwner, onAdd, bank }) => {
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    const timeout = setTimeout(() => setDebouncedQuery(query), 350);
+    return () => clearTimeout(timeout);
+  }, [query]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setError(null);
+    fetchBank(roomCode, token, debouncedQuery)
+      .then((result) => {
+        if (!cancelled) {
+          setData(result);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setError("Failed to load the song bank.");
+        }
+      });
+    return () => { cancelled = true; };
+  }, [roomCode, token, debouncedQuery]);
+
+  const hostHeading = isOwner ? "My songs" : data?.hostName ? `${data.hostName}'s songs` : "Host's songs";
+
+  return (
+    <div style={{ marginTop: "1rem" }}>
+      <Input
+        size="md"
+        value={query}
+        placeholder="Search saved songs..."
+        variant="subtle"
+        backgroundColor={"white"}
+        color="black"
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <div style={{ maxHeight: "380px", overflowY: "auto" }}>
+        {!data && !error && <p style={{ marginTop: "1rem" }}>Loading...</p>}
+        {error && <p style={{ marginTop: "1rem" }}>{error}</p>}
+        {data && !error && <>
+          <BankSection
+            heading={hostHeading}
+            songs={data.host}
+            onAdd={onAdd}
+            bank={bank}
+            empty={debouncedQuery ? "No matches." : isOwner ? "Star songs or paste links to save them here." : "The host hasn't saved any songs yet."}
+          />
+          {data.mine && <BankSection
+            heading="My songs"
+            songs={data.mine}
+            onAdd={onAdd}
+            bank={bank}
+            empty={debouncedQuery ? "No matches." : "Star songs or paste links to save them here."}
+          />}
+        </>}
+        {!token && <p style={{ fontSize: ".85rem", opacity: 0.7, marginTop: "1rem" }}>
+          Sign in with Google to keep your own bank of songs.
+        </p>}
+      </div>
     </div>
   );
 };
@@ -269,7 +345,7 @@ const HistoryList = ({ apiUrl, secret, onAdd }) => {
 // random song but does not add anything either. rerollsUsed/onReroll are
 // lifted to the parent so the count survives going back to browse and
 // picking lucky again, and it only resets when the modal itself reopens.
-const LuckyPick = ({ apiUrl, secret, onAdd, onBack, rerollsUsed, onReroll, languages }) => {
+const LuckyPick = ({ roomCode, onAdd, onBack, rerollsUsed, onReroll, languages }) => {
   const [song, setSong] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -282,7 +358,7 @@ const LuckyPick = ({ apiUrl, secret, onAdd, onBack, rerollsUsed, onReroll, langu
     setError(null);
     setAddStatus("idle");
     try {
-      const data = await fetchRandomSong(apiUrl, secret, reroll, languages);
+      const data = await fetchRandomSong(roomCode, reroll, languages);
       setSong(data);
     } catch {
       setError("Failed to pick a song.");
@@ -362,8 +438,10 @@ const LuckyPick = ({ apiUrl, secret, onAdd, onBack, rerollsUsed, onReroll, langu
 const AddSongModal = ({
   open,
   onOpenChange,
-  apiUrl,
-  secret,
+  roomCode,
+  token,
+  isOwner,
+  bank,
   demoMode,
   newLink,
   setNewLink,
@@ -412,7 +490,7 @@ const AddSongModal = ({
       return;
     }
     let cancelled = false;
-    fetchLanguages(apiUrl, secret)
+    fetchLanguages(roomCode)
       .then((data) => {
         if (!cancelled && data.length > 0) {
           setAvailableLanguages(data);
@@ -420,7 +498,7 @@ const AddSongModal = ({
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [open, demoMode, apiUrl, secret]);
+  }, [open, demoMode, roomCode]);
 
   useEffect(() => {
     if (!open || demoMode) {
@@ -429,7 +507,7 @@ const AddSongModal = ({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    fetchDirectory(apiUrl, secret, { q: debouncedQuery, page, languages: selectedLanguages })
+    fetchDirectory(roomCode, { q: debouncedQuery, page, languages: selectedLanguages })
       .then((data) => {
         if (cancelled) {
           return;
@@ -448,7 +526,7 @@ const AddSongModal = ({
         }
       });
     return () => { cancelled = true; };
-  }, [open, demoMode, apiUrl, secret, debouncedQuery, page, selectedLanguages]);
+  }, [open, demoMode, roomCode, debouncedQuery, page, selectedLanguages]);
 
   return (
     <Dialog.Root
@@ -470,6 +548,7 @@ const AddSongModal = ({
               <Tabs.Root defaultValue="browse" variant="enclosed">
                 <Tabs.List>
                   <Tabs.Trigger value="browse">Browse Directory</Tabs.Trigger>
+                  <Tabs.Trigger value="bank">Song Bank</Tabs.Trigger>
                   <Tabs.Trigger value="link">Paste a Link</Tabs.Trigger>
                   <Tabs.Trigger value="history">History</Tabs.Trigger>
                 </Tabs.List>
@@ -486,8 +565,7 @@ const AddSongModal = ({
                         onChange={handleLanguagesChange}
                       />
                       <LuckyPick
-                        apiUrl={apiUrl}
-                        secret={secret}
+                        roomCode={roomCode}
                         onAdd={onAddKnownSong}
                         onBack={() => setShowLucky(false)}
                         rerollsUsed={rerollsUsed}
@@ -527,7 +605,7 @@ const AddSongModal = ({
                         {!loading && error && <p>{error}</p>}
                         {!loading && !error && results.length === 0 && <p>No songs found.</p>}
                         {!loading && !error && results.map((song) => (
-                          <DirectoryRow key={song.link} song={song} onAdd={onAddKnownSong} />
+                          <DirectoryRow key={song.link} song={song} onAdd={onAddKnownSong} bank={bank} />
                         ))}
                       </div>
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "1rem", marginTop: ".75rem" }}>
@@ -548,6 +626,15 @@ const AddSongModal = ({
                         </Button>
                       </div>
                     </>
+                  )}
+                </Tabs.Content>
+                <Tabs.Content value="bank">
+                  {demoMode ? (
+                    <p style={{ marginTop: "1rem" }}>
+                      The song bank needs a connected queue and isn't available in demo mode.
+                    </p>
+                  ) : (
+                    <BankList roomCode={roomCode} token={token} isOwner={isOwner} onAdd={onAddKnownSong} bank={bank} />
                   )}
                 </Tabs.Content>
                 <Tabs.Content value="link">
@@ -594,6 +681,11 @@ const AddSongModal = ({
                       Failed to add that song. Please try again.
                     </p>
                   )}
+                  {token && !demoMode && (
+                    <p style={{ fontSize: ".85rem", opacity: 0.7, marginTop: ".5rem" }}>
+                      Links you paste are also saved to My Songs.
+                    </p>
+                  )}
                 </Tabs.Content>
                 <Tabs.Content value="history">
                   {demoMode ? (
@@ -601,7 +693,7 @@ const AddSongModal = ({
                       The history needs a connected queue and isn't available in demo mode.
                     </p>
                   ) : (
-                    <HistoryList apiUrl={apiUrl} secret={secret} onAdd={onAddKnownSong} />
+                    <HistoryList roomCode={roomCode} onAdd={onAddKnownSong} bank={bank} />
                   )}
                 </Tabs.Content>
               </Tabs.Root>

@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { Link as RouterLink, useParams } from "react-router-dom";
 import YouTubePlayer from "../../components/Custom/YoutubePlayer";
-import { getYouTubeTitle, isLocalhost } from "@/util";
+import { getYouTubeTitle } from "@/util";
 import { useQueueSocket } from "@/components/Custom/useQueueSocket";
+import { useAuth } from "@/components/Custom/authContext";
+import { useSongBank } from "@/components/Custom/useSongBank";
+import { apiFetch, apiJson, DEMO_ROOM } from "@/components/Custom/karaokeApi";
 import { v4 as uuidv4 } from 'uuid';
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import {
   Dialog,
   Portal,
@@ -30,56 +34,32 @@ import AddSongModal from "@/components/Custom/AddSongModal";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 
 
-const fetchQueue = async (secret) => {
-  const apiUrl = isLocalhost() ? import.meta.env.VITE_LOCAL_URL : import.meta.env.VITE_BACKEND_URL;
-  const response = await fetch(`${apiUrl}/songs`, {
-    headers: { 'X-Queue-Secret': secret },
-  });
-  if (!response.ok) {
-    throw new Error('Failed to fetch songs');
-  }
-  return response.json();
-};
+const fetchQueue = (roomCode) => apiJson("/songs", { roomCode });
 
-const fetchAdmin = async (secret, clientId, setAdminActive, setIsAdmin) => {
-  const apiUrl = isLocalhost() ? import.meta.env.VITE_LOCAL_URL : import.meta.env.VITE_BACKEND_URL;
-  if (!!clientId) {
-    const response = await fetch(`${apiUrl}/admin/` + clientId, {
-      headers: { 'X-Queue-Secret': secret },
-    });
-    if (!response.ok) {
-      throw new Error('Failed to fetch admin');
-    }
-    const data = await response.json();
-    if (data.adminExists) {
-      setAdminActive(true);
-    }
-    if (data.isAdmin) {
-      setIsAdmin(true);
-    }
-  }
-}
+const fetchRoom = (roomCode, token, clientId) => apiJson(
+  `/room?${new URLSearchParams({ clientId: clientId || "" })}`,
+  { roomCode, token }
+);
 
-const sendAddRequest = async (apiUrl, secret, newLink, title, blocked) => {
-  const response = await fetch(`${apiUrl}/songs`, {
+const sendAddRequest = async (roomCode, token, newLink, title, blocked, fromPaste) => {
+  const response = await apiFetch("/songs", {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Queue-Secret': secret
-    },
-    body: JSON.stringify({
+    roomCode,
+    token,
+    json: {
       id: uuidv4(),
       url: newLink,
-      title: title,
-      blocked
-    })
+      title,
+      blocked,
+      fromPaste,
+    },
   });
   if (!response.ok) {
     throw new Error('Failed to post new song');
   }
-}
+};
 
-const TakeAdminButton = ({ apiUrl, clientId, isAdmin, secret }) => {
+const ClaimPlayerButton = ({ roomCode, token, clientId, onError }) => {
   return <Button
     fontSize={"1.25rem"}
     padding={"0.75rem 1.5rem"}
@@ -89,57 +69,77 @@ const TakeAdminButton = ({ apiUrl, clientId, isAdmin, secret }) => {
     _hover={{ background: "#0891B2" }}
     borderRadius={"8px"}
     onClick={async () => {
-      const response = await fetch(apiUrl + "/admin/create", {
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Queue-Secret': secret
-        },
+      const response = await apiFetch("/room/player", {
         method: 'POST',
-        body: JSON.stringify({
-          id: clientId,
-        })
+        roomCode,
+        token,
+        json: { clientId },
       });
       if (!response.ok) {
-        setError(response.status)
+        onError("Couldn't make this device the player.");
       }
     }}
-    disabled={isAdmin}
   >
-    Take Admin Role
+    Play on This Device
   </Button>
-}
+};
 
-const Karaoke = () => {
+const RoomMessage = ({ title, children }) => <div style={{ maxWidth: "480px", margin: "3rem auto", padding: "0 1rem", textAlign: "center", display: "flex", flexDirection: "column", gap: "1rem" }}>
+  <h2 style={{ fontSize: "1.75rem", fontWeight: "700" }}>{title}</h2>
+  {children}
+</div>;
+
+const Karaoke = ({ roomCode }) => {
+  const demoMode = roomCode === DEMO_ROOM;
+  const { token, user, loading: authLoading } = useAuth();
+  const bank = useSongBank(demoMode ? null : token);
   const [queue, setQueue] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [demoMode, setDemoMode] = useState(false);
-  const [passwordInput, setPasswordInput] = useState("");
+  const [notFound, setNotFound] = useState(false);
+  const [roomInfo, setRoomInfo] = useState(null);
+  const [playerError, setPlayerError] = useState(null);
   const [newLink, setNewLink] = useState("");
   const [manualTitle, setManualTitle] = useState("");
   const [showManualTitleModal, setShowManualTitleModal] = useState(false);
   const [showAddSongModal, setShowAddSongModal] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [adminActive, setAdminActive] = useState(false);
   const [queueCollapsed, setQueueCollapsed] = useState(false);
-  const [clientId, setClientId] = useState(localStorage.getItem("clientId"));
-  const apiUrl = isLocalhost() ? import.meta.env.VITE_LOCAL_URL : import.meta.env.VITE_BACKEND_URL;
-  const secret = window.location.pathname
-    .split("/")
-    .filter(Boolean)
-    .pop();
+  const [clientId] = useState(() => {
+    const existing = localStorage.getItem("clientId");
+    if (existing) {
+      return existing;
+    }
+    const newId = uuidv4();
+    localStorage.setItem("clientId", newId);
+    return newId;
+  });
+  const isAdmin = demoMode || !!roomInfo?.isPlayer;
+  const isOwner = !!roomInfo?.isOwner;
+
+  const loadRoom = () => {
+    fetchRoom(roomCode, token, clientId)
+      .then(setRoomInfo)
+      .catch((e) => {
+        if (e.status === 404) {
+          setNotFound(true);
+        }
+      });
+  };
 
   const deleteSongLocal = (id) => {
     setQueue((prev) => prev.filter((song) => song.id !== id));
   };
 
-  const addSongWithTitle = async (link, title, blocked = false) => {
+  const addSongWithTitle = async (link, title, blocked = false, fromPaste = false) => {
     if (demoMode) {
       setQueue((prev) => [...prev, { id: uuidv4(), url: link, title, youtubeOnly: blocked }]);
       return true;
     }
     try {
-      await sendAddRequest(apiUrl, secret, link, title, blocked);
+      await sendAddRequest(roomCode, token, link, title, blocked, fromPaste);
+      if (fromPaste && token) {
+        bank.refresh();
+      }
       return true;
     } catch {
       return false;
@@ -152,68 +152,57 @@ const Karaoke = () => {
       setShowManualTitleModal(true);
       return true;
     }
-    const ok = await addSongWithTitle(newLink, title);
+    const ok = await addSongWithTitle(newLink, title, false, true);
     if (ok) {
       setNewLink("");
     }
     return ok;
   }
 
-  useQueueSocket(
-    demoMode ? null : secret,
-    (song) => {
+  useQueueSocket(demoMode || notFound ? null : roomCode, {
+    onSongAdded: (song) => {
       setQueue((prev) => [...prev, song]);
-    }, (id) => {
-      let index = -1;
-      queue.forEach((song, k) => {
-        if (song.id === id) {
-          index = k;
-        }
-      });
-      let queueCopy = queue.slice();
-      queueCopy.splice(index, 1);
-      setQueue(queueCopy);
-    }, () => {
+    },
+    onSongRemoved: (id) => {
+      setQueue((prev) => prev.filter((song) => song.id !== id));
+    },
+    onAllSongsRemoved: () => {
       setQueue([]);
-    }, (newId) => {
-      if (newId === null) {
-        setIsAdmin(false);
-        setAdminActive(false);
-      } else if (newId === clientId) {
-        setIsAdmin(true);
-        setAdminActive(true);
-      } else {
-        setIsAdmin(false);
-        setAdminActive(true);
-      }
-    }, (currentIndex, newIndex) => {
-      let queueCopy = queue.slice();
-      const temp = queueCopy[currentIndex];
-      queueCopy.splice(currentIndex, 1);
-      queueCopy.splice(newIndex, 0, temp);
-      setQueue(queueCopy);
-    }
-  );
+    },
+    onAdminChanged: loadRoom,
+    onQueueReordered: (currentIndex, newIndex) => {
+      setQueue((prev) => arrayMove(prev, currentIndex, newIndex));
+    },
+    onRoomClosed: () => {
+      setNotFound(true);
+    },
+  });
 
   useEffect(() => {
-    if (!clientId) {
-      const newId = uuidv4();
-      setClientId(newId);
-      localStorage.setItem("clientId", newId);
+    if (demoMode) {
+      setLoading(false);
+      return;
     }
-  }, []);
-
-  useEffect(() => {
-    fetchQueue(secret)
+    fetchQueue(roomCode)
       .then(data => setQueue(data))
-      .catch(() => {
-        setDemoMode(true);
-        setIsAdmin(true);
-        setAdminActive(true);
+      .catch((e) => {
+        if (e.status === 404) {
+          setNotFound(true);
+        } else {
+          setError("Couldn't load this room's queue.");
+        }
       })
       .finally(() => setLoading(false));
-    fetchAdmin(secret, clientId, setAdminActive, setIsAdmin).catch(() => { });
-  }, []);
+  }, [roomCode, demoMode]);
+
+  // rerun once sign-in is known, since that decides whether this is the owner
+  useEffect(() => {
+    if (demoMode || authLoading) {
+      return;
+    }
+    loadRoom();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomCode, demoMode, authLoading, token]);
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -235,8 +224,16 @@ const Karaoke = () => {
   if (loading) {
     return <p>Loading...</p>;
   }
+  if (notFound) {
+    return <RoomMessage title="Room not found">
+      <p>This room link doesn't exist, or the host reset it. Ask the host for the current link.</p>
+      <RouterLink to="/karaoke" style={{ color: "#06B6D4", fontWeight: "600" }}>Go to karaoke home</RouterLink>
+    </RoomMessage>;
+  }
   if (error && !demoMode) {
-    return <p>Error: {error}</p>;
+    return <RoomMessage title="Something went wrong">
+      <p>{error}</p>
+    </RoomMessage>;
   }
 
   const handleDragEnd = async (event) => {
@@ -251,16 +248,10 @@ const Karaoke = () => {
       if (demoMode) {
         setQueue((prev) => arrayMove(prev, currentIndex, newIndex));
       } else {
-        const response = await fetch(apiUrl + "/songs", {
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Queue-Secret': secret
-          },
+        const response = await apiFetch("/songs", {
           method: 'PATCH',
-          body: JSON.stringify({
-            currentIndex,
-            newIndex
-          })
+          roomCode,
+          json: { currentIndex, newIndex },
         });
         if (!response.ok) {
           setError("Failed to reorder songs")
@@ -271,8 +262,11 @@ const Karaoke = () => {
   const collapsible = isAdmin && !isMobile;
 
   const queueContent = <>
+    {!demoMode && roomInfo?.ownerName && <div style={{ textAlign: "center", opacity: 0.8 }}>
+      {isOwner ? "Your room" : `${roomInfo.ownerName}'s room`}
+    </div>}
     {!demoMode && <QrCode.Root
-      value={`${window.location.origin}/karaoke/${secret}`}
+      value={`${window.location.origin}/karaoke/${roomCode}`}
       size="md"
       style={{ alignSelf: "center", marginBottom: ".5rem" }}
     >
@@ -303,9 +297,10 @@ const Karaoke = () => {
             key={song.id}
             id={song.id}
             title={song.title}
+            url={song.url}
             youtubeOnly={song.youtubeOnly}
-            apiUrl={apiUrl}
-            secret={secret}
+            roomCode={roomCode}
+            bank={bank}
             demoMode={demoMode}
             onDelete={deleteSongLocal}
           />
@@ -334,14 +329,18 @@ const Karaoke = () => {
     >
       +
     </Button>
-    {!isAdmin && !isMobile && <div style={{ marginTop: "1rem" }}>
-      <TakeAdminButton
-        apiUrl={apiUrl}
+    {isOwner && !isAdmin && !isMobile && <div style={{ marginTop: "1rem", display: "flex", justifyContent: "center" }}>
+      <ClaimPlayerButton
+        roomCode={roomCode}
+        token={token}
         clientId={clientId}
-        isAdmin={isAdmin}
-        secret={secret}
+        onError={setPlayerError}
       />
     </div>}
+    {playerError && <p style={{ textAlign: "center", color: "#EF4444", marginTop: ".5rem" }}>{playerError}</p>}
+    {!demoMode && !user && !authLoading && <p style={{ textAlign: "center", fontSize: ".85rem", opacity: 0.7, marginTop: "1rem" }}>
+      Sign in with Google to host your own room and save songs.
+    </p>}
   </>;
 
   return <div style={{ display: "flex", flexDirection: "column", alignItems: isMobile ? "stretch" : "center", padding: isMobile ? "0" : "0 2rem 2rem 2rem", gap: "1.5rem" }}>
@@ -357,42 +356,7 @@ const Karaoke = () => {
         fontSize: "1rem",
         letterSpacing: ".5px",
       }}>
-        Demo Mode — changes are local only
-      </div>
-      <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "center", gap: ".75rem", width: "100%", padding: isMobile ? "0 1rem" : "0", boxSizing: "border-box" }}>
-        <label style={{ color: "#fff", fontWeight: "600", fontSize: "1rem" }}>Password:</label>
-        <div style={{ display: "flex", gap: ".75rem", flex: 1 }}>
-        <Input
-          size="md"
-          value={passwordInput}
-          placeholder="Enter password..."
-          variant="subtle"
-          backgroundColor={"rgba(255,255,255,0.95)"}
-          height={isMobile ? "50px" : "40px"}
-          color="black"
-          borderRadius="8px"
-          flex="1"
-          onChange={(e) => setPasswordInput(e.target.value.toLowerCase())}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && passwordInput.trim()) {
-              window.location.href = `/karaoke/${passwordInput.trim()}`;
-            }
-          }}
-        />
-        <Button
-          size="md"
-          height={isMobile ? "50px" : "40px"}
-          paddingX={isMobile ? "1.25rem" : "1rem"}
-          background={"#06B6D4"}
-          color={"white"}
-          _hover={{ background: "#0891B2" }}
-          borderRadius="8px"
-          disabled={!passwordInput.trim()}
-          onClick={() => { window.location.href = `/karaoke/${passwordInput.trim()}`; }}
-        >
-          Confirm
-        </Button>
-        </div>
+        Demo mode: changes are local only. <RouterLink to="/karaoke" style={{ textDecoration: "underline" }}>Sign in to host a real room</RouterLink>
       </div>
     </div>}
     <div style={{ display: "flex", flexDirection: isMobile ? "column" : "row", justifyContent: isAdmin ? "space-between" : "center", width: "100%", gap: "2rem" }}>
@@ -455,8 +419,10 @@ const Karaoke = () => {
       <AddSongModal
         open={showAddSongModal}
         onOpenChange={setShowAddSongModal}
-        apiUrl={apiUrl}
-        secret={secret}
+        roomCode={roomCode}
+        token={token}
+        isOwner={isOwner}
+        bank={bank}
         demoMode={demoMode}
         newLink={newLink}
         setNewLink={setNewLink}
@@ -464,27 +430,7 @@ const Karaoke = () => {
         onAddKnownSong={addSongWithTitle}
       />
       {isAdmin && <div style={{ flex: isMobile ? undefined : 1, width: isMobile ? "100%" : undefined, minWidth: 0 }}>
-        {isAdmin && <YouTubePlayer queue={queue} secret={secret} adminActive={adminActive} isAdmin={isAdmin} demoMode={demoMode} onNextSong={() => deleteSongLocal(queue[0]?.id)} />}
-        <AnimatePresence mode="wait">
-          <motion.div style={{ justifyContent: "center", display: 'flex', marginTop: "1rem", gap: "1.5rem" }}>
-            {false && <Button
-              fontSize={"2rem"}
-              padding={"1rem"}
-              height={"unset"}
-              onClick={async () => {
-                const response = await fetch(apiUrl + "/admin", {
-                  headers: { 'X-Queue-Secret': secret },
-                  method: 'DELETE',
-                });
-                if (!response.ok) {
-                  setError(response.status)
-                }
-              }}
-            >
-              Clear Admin
-            </Button>}
-          </motion.div>
-        </AnimatePresence>
+        <YouTubePlayer queue={queue} roomCode={roomCode} demoMode={demoMode} onNextSong={() => deleteSongLocal(queue[0]?.id)} />
       </div>}
       {collapsible && <button
         onClick={() => setQueueCollapsed((c) => !c)}
@@ -528,4 +474,11 @@ const Karaoke = () => {
   </div>
 };
 
-export default Karaoke;
+// keyed on the room so switching rooms (or a reset link) starts fresh
+const KaraokeRoom = () => {
+  const { id } = useParams();
+  const roomCode = id.trim().toLowerCase();
+  return <Karaoke key={roomCode} roomCode={roomCode} />;
+};
+
+export default KaraokeRoom;
